@@ -217,16 +217,14 @@ Average: 4.718721 seconds
 
 ## Observations and Conclusions
 
-On Host 1 (MacBook Pro, 12 cores, 200,000,000 numbers), sorting got much faster as I added more threads up to 12. The average time dropped from 34.72 seconds with 1 thread (close to `msort` at 34.40 seconds) to 18.36 seconds with 2 threads, 7.70 seconds with 6 threads, and 5.61 seconds with 12 threads (about 6.2x faster). After 12 threads, adding more threads did not really help. Both 24 threads and 48 threads took 5.54 seconds on average. Since this is my own laptop with steady background processes (around 860), the four runs for each test had very similar times.
+On Host 1 (MacBook Pro, 12 cores, 200M integers), average sorting time dropped from 34.72s at 1 thread (close to msort at 34.40s) to 5.61s at 12 threads (~6.2x faster). Beyond 12 threads, gains stopped: both 24 and 48 threads averaged 5.54s. Runs were very consistent due to steady background load (~860 processes). On Host 2 (Khoury Login Server, 24 cores, 100M integers), average time dropped from 26.17s at 1 thread (close to msort at 24.83s) to 3.69s at 24 threads, and peaked at 3.31s with 48 threads (~7.9x faster). At 96 threads, performance deteriorated to 4.72s with higher run-to-run variance from the shared server load (1,000+ processes).
 
-On Host 2 (Khoury Login Server, 24 cores, 100,000,000 numbers), sorting also got much faster at first. The average time dropped from 26.17 seconds with 1 thread (similar to `msort` at 24.83 seconds) to 13.93 seconds with 2 threads and 4.45 seconds with 12 threads. At 24 threads, the time was 3.69 seconds, and at 48 threads it reached its fastest time of 3.31 seconds (about 7.9x faster). However, at 96 threads, it got slower again at 4.72 seconds on average. Because Khoury is a shared server with over 1,000 processes running, the times changed more from run to run than on my MacBook.
+Relation to core count: Most speedup stops near the CPU core count—at 12 threads (1x cores) on Host 1 and 24–48 threads (1x–2x cores) on Host 2. Going far beyond the core count (96 threads on Host 2) makes sorting slower.
 
-On both machines, most of the speedup stopped near the number of CPU cores (12 cores on Host 1, 24 cores on Host 2). On Host 2, 48 threads was still a little faster than 24 threads, likely because the server handled the smaller splits well on busy cores, but going to 96 threads clearly made it slower.
+Performance stops improving or worsens for three main reasons:
+1. Core limit & context switching: A CPU can only run as many threads at once as it has cores. Too many threads force the OS to switch between them constantly, wasting time.
+2. Sequential merge step: Even when halves are sorted in parallel, the top-level merge() calls run on one thread after joining, preventing linear 12x or 24x speedup.
+3. Memory limit: Sorting 100M–200M long values copies two huge arrays in RAM. Once memory bandwidth and cache are saturated, extra threads just wait for memory.
 
-Adding too many threads stops helping for three main reasons:
+In conclusion, setting MSORT_THREADS close to the number of CPU cores (up to 2x cores on the server) gave the best results on both machines.
 
-1. **Core limit:** A CPU can only run as many threads at the same time as it has cores. When there are too many threads, the OS has to keep switching between them, which wastes time.
-2. **Single-thread merge step:** Even when the halves are sorted in parallel, the final top-level `merge()` calls still run on one thread after joining. Because this part is not parallel, the speedup cannot reach 12x or 24x.
-3. **Memory limit:** Sorting 100M to 200M `long` numbers copies two huge arrays in RAM. Once memory gets busy, extra threads just wait for memory instead of working faster.
-
-In short, setting `MSORT_THREADS` close to the number of CPU cores gave the best results on both machines.
